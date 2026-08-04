@@ -1,10 +1,10 @@
 from pydantic_ai import Agent
 from src.schemas.data_models import ProcurementDocument
-from src.agents.llm_config import gemma_model
+from src.agents.llm_config import gemini_model
 
 # The result_type enforces that the LLM MUST return our strict ProcurementDocument schema
 ingestion_agent = Agent(
-    model=gemma_model, 
+    model=gemini_model, 
     result_type=ProcurementDocument,
     system_prompt=(
         "You are an enterprise procurement ingestion agent. "

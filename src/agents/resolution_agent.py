@@ -1,8 +1,8 @@
 from pydantic_ai import Agent
-from src.agents.llm_config import gemma_model
+from src.agents.llm_config import gemini_model
 
 resolution_agent = Agent(
-    model=gemma_model,
+    model=gemini_model,
     system_prompt=(
         "You are an Accounts Payable resolution agent. "
         "Draft a professional vendor email addressing the specific invoice discrepancies provided in the prompt context. "

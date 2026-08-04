@@ -1,4 +1,4 @@
-pydantic-ai-slim[openai]==0.0.18  # Or latest version
+﻿pydantic-ai-slim==0.0.18
 pydantic>=2.5.0
 python-dotenv>=1.0.0
 pytest>=7.4.0

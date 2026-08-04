@@ -1,4 +1,4 @@
-# Environments
+﻿# Environments
 .env
 .venv
 env/
@@ -15,3 +15,6 @@ __pycache__/
 # IDEs
 .vscode/
 .idea/
+# Generated at runtime
+client_data/*.db
+client_data/*.csv
