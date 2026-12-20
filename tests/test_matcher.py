@@ -135,3 +135,45 @@ def test_exposure_accumulates_across_discrepancies():
     )
     # 2 units unreceived at 120 = 240, plus 20 over on price across 10 units = 200.
     assert result.exposure == Decimal("440.00")
+
+
+def test_split_invoice_cannot_reuse_a_receipt():
+    matcher = ThreeWayMatcher()
+    po = doc("PO", ("A", "10", "240"))
+    grn = doc("GRN", ("A", "5", "240"))
+    line = ("A", "5", "240")
+    split = matcher.execute_match(po, grn, doc("INV", line, line))
+    single = matcher.execute_match(po, grn, doc("INV", ("A", "10", "240")))
+    assert split == single
+    assert split.status == "RED"
+    assert split.exposure == Decimal("1200")
+
+
+def test_split_rows_reconcile_by_item_across_all_three_documents():
+    result = ThreeWayMatcher().execute_match(
+        doc("PO", ("A", "3", "100"), ("A", "7", "100")),
+        doc("GRN", ("A", "4", "100"), ("A", "6", "100")),
+        doc("INV", ("A", "8", "100"), ("A", "2", "100")),
+    )
+    assert result.status == "GREEN"
+
+
+def test_over_delivery_in_separate_rows_is_flagged():
+    result = ThreeWayMatcher().execute_match(
+        doc("PO", ("A", "10", "100")),
+        doc("GRN", ("A", "6", "100"), ("A", "5", "100")),
+        doc("INV", ("A", "5", "100")),
+    )
+    assert any("1 over-delivered" in d for d in result.discrepancies)
+
+
+def test_mixed_prices_keep_line_checks_and_order_independent_shortage_value():
+    low, high = ("A", "5", "80"), ("A", "5", "120")
+    for lines in [(low, high), (high, low)]:
+        result = ThreeWayMatcher().execute_match(
+            doc("PO", ("A", "10", "100")),
+            doc("GRN", ("A", "5", "100")),
+            doc("INV", *lines),
+        )
+        assert len(result.discrepancies) == 3
+        assert result.exposure == Decimal("700")  # 5 short at 100, plus both price variances

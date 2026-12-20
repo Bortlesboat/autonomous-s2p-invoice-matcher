@@ -6,6 +6,7 @@ wrong number, which is why the Pydantic schema in ../schemas/data_models.py is t
 guardrail this module depends on.
 """
 
+from collections import defaultdict
 from decimal import Decimal
 
 from src.schemas.data_models import MatchResult, ProcurementDocument
@@ -13,6 +14,13 @@ from src.schemas.data_models import MatchResult, ProcurementDocument
 # A discrepancy worth more than this blocks payment outright rather than going to
 # routine review. Severity follows money, not the number of findings.
 DEFAULT_BLOCK_THRESHOLD = Decimal("1000")
+
+
+def _quantities(doc: ProcurementDocument) -> dict[str, Decimal]:
+    quantities: dict[str, Decimal] = defaultdict(Decimal)
+    for item in doc.items:
+        quantities[item.item_code] += item.quantity
+    return quantities
 
 
 class ThreeWayMatcher:
@@ -43,7 +51,26 @@ class ThreeWayMatcher:
         exposure = Decimal("0")
 
         po_items = {item.item_code: item for item in po.items}
-        grn_items = {item.item_code: item for item in grn.items}
+        ordered = _quantities(po)
+        received = _quantities(grn)
+        billed = _quantities(invoice)
+
+        # 1. A receipt covers the whole SKU once, even on a split invoice.
+        # Allocate the shortage pro rata across the billed prices so reordering
+        # differently priced rows cannot change the severity.
+        billed_value: dict[str, Decimal] = defaultdict(Decimal)
+        for item in invoice.items:
+            billed_value[item.item_code] += item.quantity * item.unit_price
+        for code, qty in billed.items():
+            grn_qty = received.get(code, Decimal("0"))
+            if code in po_items and qty > grn_qty and qty > 0:
+                over = qty - grn_qty
+                value = over * billed_value[code] / qty
+                exposure += value
+                discrepancies.append(
+                    f"Item {code}: billed for {qty}, only {grn_qty} received "
+                    f"({over} units over, {value})."
+                )
 
         for item in invoice.items:
             code = item.item_code
@@ -62,17 +89,6 @@ class ThreeWayMatcher:
 
             po_item = po_items[code]
 
-            # 1. Quantity: billed against actually received.
-            grn_qty = grn_items[code].quantity if code in grn_items else Decimal("0")
-            if item.quantity > grn_qty:
-                over = item.quantity - grn_qty
-                value = over * item.unit_price
-                exposure += value
-                discrepancies.append(
-                    f"Item {code}: billed for {item.quantity}, only {grn_qty} received "
-                    f"({over} units over, {value})."
-                )
-
             # 2. Price against the PO, in both directions. An undercharge is not a gift
             # -- it usually means the wrong item, the wrong currency, or a misapplied
             # credit, and it needs a human just as much as an overcharge does.
@@ -90,12 +106,12 @@ class ThreeWayMatcher:
 
         # 4. Over-delivery. Receiving more than was ordered is a real exposure even
         # before an invoice arrives for it.
-        for code, grn_item in grn_items.items():
-            if code in po_items and grn_item.quantity > po_items[code].quantity:
-                over = grn_item.quantity - po_items[code].quantity
+        for code, qty in received.items():
+            if code in ordered and qty > ordered[code]:
+                over = qty - ordered[code]
                 discrepancies.append(
-                    f"Item {code}: {grn_item.quantity} received against an order of "
-                    f"{po_items[code].quantity} ({over} over-delivered)."
+                    f"Item {code}: {qty} received against an order of "
+                    f"{ordered[code]} ({over} over-delivered)."
                 )
 
         if not discrepancies:
